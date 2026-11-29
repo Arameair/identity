@@ -16,15 +16,24 @@
   .UNLOCKED { color:#8fd3b6; } .LOCKED { color:#f2b866; } .NO_ENTITY { color:#8f9ba5; }
   .err { color:#ff8a80; margin-top:10px; } .ok { color:#8fd3b6; margin-top:10px; } code { font-size:12.5px; }
   ul.perm { margin:8px 0 0; padding-left:20px; font-size:13.5px; } ul.perm li { margin:4px 0; }
+  body[data-section] [data-sec~="fallback"] { display: none !important; }
+  body[data-section="identity"] [data-sec]:not([data-sec~="identity"]),
+  body[data-section="permissions"] [data-sec]:not([data-sec~="permissions"]),
+  body[data-section="github"] [data-sec]:not([data-sec~="github"]) { display: none !important; }
+  .settings-nav, .settings-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 10px; }
+  .settings-nav a, .settings-sub a { color: #8fd3b6; text-decoration: none; }
+  .settings-nav a[aria-current], .settings-sub a[aria-current] { font-weight: 700; text-decoration: underline; }
+  .settings-note { margin-bottom: 12px; }
 </style>
 </head>
 <body>
+<!-- SETTINGS_NAV -->
 <main>
   <h1>Identity</h1>
   <div class="dim">This installation's identity. It decides what the Thought Processor and Thought Engine may do.</div>
-  <div class="card"><span id="state" class="state">…</span> <span id="who"></span><div id="reason" class="dim"></div></div>
+  <div class="card" data-sec="identity permissions github"><span id="state" class="state">…</span> <span id="who"></span><div id="reason" class="dim"></div></div>
 
-  <div class="card" id="create" hidden>
+  <div class="card" id="create" data-sec="identity" hidden>
     <b>Create my own entity</b>
     <div class="dim">A new identity that belongs to this computer: a random ID, a credential saved here, and your passphrase (never stored, only a verifier). It can't be copied by knowing the passphrase alone.</div>
     <label>Name</label><input id="name" maxlength="40" placeholder="e.g. Nova">
@@ -33,21 +42,21 @@
     <button id="mk">Create my entity</button>
   </div>
 
-  <div class="card" id="unlock" hidden>
+  <div class="card" id="unlock" data-sec="identity" hidden>
     <b>Unlock</b>
     <div class="dim">While locked, nothing runs: no thinking, no pulse, no actions.</div>
     <label>Passphrase</label><input id="up" type="password" autocomplete="current-password">
     <button id="ub">Unlock</button>
   </div>
 
-  <div class="card" id="open" hidden>
+  <div class="card" id="open" data-sec="identity permissions" hidden>
     <div>Granted actions: <span id="grants"></span></div>
     <div class="dim" id="until"></div>
     <div class="ok" id="grantDone" hidden></div>
     <button id="lk">Lock now</button>
     <div class="dim" style="margin-top:12px">Talk to your entity: <a style="color:#8fd3b6" href="__CORE_URL__">__CORE_URL__</a></div>
   </div>
-  <div class="card" id="learningGrants" hidden>
+  <div class="card" id="learningGrants" data-sec="permissions" hidden>
     <b>Enable learning for this TASS</b>
     <div class="dim">This adds two permissions to the same identity. Nothing else changes: same ID, credential, memory and document.</div>
     <ul class="perm">
@@ -59,20 +68,20 @@
     <button id="enableLearning">Enable learning</button>
     <div id="grantMsg" class="err" role="status" aria-live="polite"></div>
   </div>
-  <div class="card" id="skillGrants" hidden>
+  <div class="card" id="skillGrants" data-sec="permissions" hidden>
     <b>Skills, junctions and Cognition permissions</b>
     <div class="dim">A skill is one fixed operation built into TASS. It is not code from a lesson, a notebook or GitHub. Each skill has its own grant, and TASS still asks you before every run.</div>
     <div id="skillList"></div>
     <label for="skillPass">Your Identity passphrase (needed to enable; revoking doesn't need it)</label><input id="skillPass" type="password" autocomplete="current-password">
     <div id="skillMsg" class="err" role="status" aria-live="polite"></div>
   </div>
-  <div class="card" id="shareApprovals" hidden>
+  <div class="card" id="shareApprovals" data-sec="permissions" hidden>
     <b>Messages waiting for your approval</b>
     <div class="dim">TASS asked to publish these exact words as yours. Nothing is posted unless you approve it here with your passphrase. Your approval covers only the text, destination and share ID shown; any other bytes are refused. The Communication Bridge posts it once, as an Arameair GitHub App comment.</div>
     <div id="shareList"></div>
     <div id="shareMsg" class="err" role="status" aria-live="polite"></div>
   </div>
-  <div class="card" id="githubPanel">
+  <div class="card" id="githubPanel" data-sec="github">
     <b>GitHub connection (optional)</b>
     <div class="dim">Local conversation works without GitHub. The connection token stays only in Identity memory; no sync or execution is enabled.</div>
     <div>Status: <strong id="githubStatus">checking</strong> <span id="githubAccount"></span></div>
@@ -83,7 +92,7 @@
       <a id="githubVerify" target="_blank" rel="noopener noreferrer" style="color:#8fd3b6">Open GitHub authorization</a>
       <div class="dim">After authorizing in GitHub, connection status updates here.</div>
     </div>
-    <div id="githubApprove" hidden>
+    <div id="githubApprove" data-sec="fallback" hidden>
       <p><b>Separate developer test (not TASS's lessons)</b></p>
       <div class="dim">Arameair/Thought-Processor · Issue #51 · @identity-test reference approval. It has nothing to do with Enable learning or the lessons TASS studies; you don't need it for teaching TASS.</div>
       <button id="approveLesson">Approve lesson #51 for TASS</button>

@@ -217,15 +217,39 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 		writeJSON(w, 200, map[string]string{"service": "tass-identity", "version": version, "state": st.State().State})
 	})
 	mux.HandleFunc("GET /v1/state", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, st.State()) })
-	mux.HandleFunc("GET /{$}", owner(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := page.ReadFile("page.html")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
-		body := strings.Replace(string(b), "__PAGE_TOKEN__", pageToken, 1)
-		body = strings.ReplaceAll(body, "__CORE_URL__", html.EscapeString(coreURL))
-		w.Write([]byte(body))
+	// Core's read-only view of the GitHub connection for its Settings page: sanitized, records no
+	// decision, and only for the core service key. The owner's full status stays on the owner page.
+	mux.HandleFunc("GET /v1/github/session", service(func(w http.ResponseWriter, r *http.Request, svc string) {
+		if svc != "core" {
+			writeJSON(w, 403, map[string]string{"error": "only the core service may read the GitHub session summary"})
+			return
+		}
+		writeJSON(w, 200, githubSession(gh.View(), time.Now().UTC()))
 	}))
+	// The owner's page. GET / is the full standalone page (recovery fallback). The Settings section
+	// routes serve the SAME page, same scripts, token and owner-only POSTs, showing one section chosen
+	// by this fixed route table (never by the request) under shared navigation back to the Core.
+	servePage := func(section string) http.HandlerFunc {
+		return owner(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := page.ReadFile("page.html")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+			body := strings.Replace(string(b), "__PAGE_TOKEN__", pageToken, 1)
+			nav := ""
+			if section != "" {
+				body = strings.Replace(body, "<body>", `<body data-section="`+section+`">`, 1)
+				nav = settingsNav(section)
+			}
+			body = strings.Replace(body, "<!-- SETTINGS_NAV -->", nav, 1)
+			body = strings.ReplaceAll(body, "__CORE_URL__", html.EscapeString(coreURL))
+			w.Write([]byte(body))
+		})
+	}
+	mux.HandleFunc("GET /{$}", servePage(""))
+	for _, s := range settingsSections {
+		mux.HandleFunc("GET /settings/"+s.id, servePage(s.id))
+	}
 	decode := func(w http.ResponseWriter, r *http.Request, v any) bool {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 		dec.DisallowUnknownFields()
@@ -575,4 +599,43 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 			"reason": bd.Reason, "entity_id": bd.EntityID, "service": svc, "mode": bd.Mode})
 	}))
 	return mux
+}
+
+// settingsSections is the fixed table of Identity's Settings sections (Settings -> Identity, Permissions,
+// GitHub). Section pages are the owner page with the other sections hidden; nothing new can be done there.
+var settingsSections = []struct{ id, label string }{
+	{"identity", "Identity"}, {"permissions", "Permissions"}, {"github", "GitHub"},
+}
+
+// settingsNav is the shared header for a section page. Every Core link is __CORE_URL__ (the validated
+// loopback IDENTITY_CORE_URL, HTML-escaped by the caller) plus a constant path: no redirect parameter,
+// no framing, and no Core token on this origin (Talk stays on the Core pages).
+func settingsNav(section string) string {
+	var b strings.Builder
+	b.WriteString(`<nav class="settings-nav" aria-label="TASS"><a href="__CORE_URL__">Home</a><a href="__CORE_URL__cognition">Cognition</a>` +
+		`<a href="__CORE_URL__dev">Development</a><a href="__CORE_URL__settings" aria-current="page">Settings</a></nav>` +
+		`<nav class="settings-sub" aria-label="Settings sections">`)
+	for _, s := range settingsSections {
+		cur := ""
+		if s.id == section {
+			cur = ` aria-current="page"`
+		}
+		b.WriteString(`<a href="/settings/` + s.id + `"` + cur + `>` + s.label + `</a>`)
+	}
+	b.WriteString(`<a href="__CORE_URL__settings#permissions">Effective capabilities (Core)</a>` +
+		`<a href="__CORE_URL__settings">Back to Settings</a></nav>` +
+		`<div class="dim settings-note">This section is served by Identity: passphrases and the GitHub token stay here. ` +
+		`Talk is on the Core pages: <a href="__CORE_URL__">open Talk</a>.</div>`)
+	return b.String()
+}
+
+// githubSession is the sanitized summary Core may show: never the device code, verification URL,
+// client ID details, publisher details, messages or any token.
+func githubSession(v githubauth.View, now time.Time) map[string]any {
+	out := map[string]any{"status": v.Status, "mode": v.Mode, "account_login": nil,
+		"token_expires_at": v.TokenExpiresAt, "last_checked_at": v.LastCheckedAt, "as_of": now}
+	if v.Account != nil {
+		out["account_login"] = v.Account.Login
+	}
+	return out
 }
