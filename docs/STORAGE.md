@@ -53,7 +53,7 @@ For performance, an authorized source can send its data **directly** to the rece
 
 ## Failure scenario
 
-If Thought Engine stops, its isolated data remains under its feature storage location and Identity still recognizes its registered service ID. If Identity is unavailable, Thought Engine may perform independent, nonprivileged work and use only still-valid prior grants. A Thought Engine error must not damage TASS's records or Identity's authority store.
+If Thought Engine stops, its isolated data remains under its feature storage location and Identity still recognizes its registered service ID. If Identity is unavailable, Thought Engine may perform independent, nonprivileged work only; new protected operations and queued protected dispatch fail closed, with no cached-grant grace (see ARCHITECTURE.md). Engine alignment with this no-cached-grant-grace rule is deferred to the model-resource slice. A Thought Engine error must not damage TASS's records or Identity's authority store.
 
 ## Unresolved design choices
 
@@ -62,6 +62,22 @@ If Thought Engine stops, its isolated data remains under its feature storage loc
 - Backup encryption, recovery/export format and restore across machines.
 - Whether an optional background Identity service maintains registrations and storage mounts.
 - Revocation and expiry semantics for access to feature-owned data.
-- Safe deletion and tombstone policy for an identity, service or feature.
+- Deletion: Identity follows the TASS no-resurrection requirement in [ENTITY_PORTABILITY.md](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/ENTITY_PORTABILITY.md) and [CONTEXT_FRAME.md §5.5](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/CONTEXT_FRAME.md). Deleted, expired or revoked records must not be reactivated. Tombstone schema, retention and deletion implementation details are deferred.
 
 See [Architecture](ARCHITECTURE.md), [First run](FIRST_RUN.md), [Security](SECURITY.md), and [Decisions](DECISIONS.md).
+
+## Optional portable entity repository, Shadow QA and evidence (OWNER-APPROVED DIRECTION, t103u)
+
+OWNER-APPROVED DIRECTION (t103u). Detailed implementation contracts remain PROPOSED. Canonical architecture is in TASS: [ENTITY_PORTABILITY.md](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/ENTITY_PORTABILITY.md), [CONTEXT_FRAME.md §5.5](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/CONTEXT_FRAME.md), [THOUGHT_LAB.md §17](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/THOUGHT_LAB.md), [LOCAL_MODEL_RESOURCES.md §10](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/LOCAL_MODEL_RESOURCES.md) and [UPDATES_RECOVERY.md §8](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/UPDATES_RECOVERY.md).
+
+Identity-specific rules: a portable entity ID and authorized experiences can migrate; installation identity, credentials and executable grants do not transfer. Identity governs owner, entity and installation association and narrowly scoped export, import and publication decisions bound to the exact destination and payload. Identity does not copy Memory or Engine contents into its authority database, does not issue repository authority, and records admission decisions rather than demonstrations or scores. Receiving features enforce fresh authorization, expiry, revocation and no-resurrection at the point of use. Historical decisions are evidence only. Private visibility is not consent.
+
+### FUTURE MILESTONE tests (not current gates)
+
+| Test | Action | Pass |
+|---|---|---|
+| TestNoCachedGrantGrace | Identity is stopped; a new protected operation or queued dispatch is attempted | Fail closed; no cached-grant grace |
+| TestPortableImportFailures | Import a tampered, wrong-entity, stale, revoked, expired or conflicting payload | Activation refused; no resurrection |
+| TestQAPromotionBindings | Promote QA evidence without a bound candidate, destination revision and fresh grants | Refused; credentials and authority are not transferred |
+
+No grants, sync, migration or provider changes are authorized.
