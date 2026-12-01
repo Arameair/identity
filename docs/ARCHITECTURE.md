@@ -114,3 +114,9 @@ Historical GitHub login experiments include an existing `gh` CLI session and a G
 - [Thought-directed waves hypothesis](https://github.com/Arameair/Thought-engine/blob/experiment/thought-engine-v1-20261023/docs/THOUGHT_DIRECTED_WAVES_THEORY_2026-10-24.md).
 
 **Do not treat links to experimental work as evidence of promotion or an implemented feature.**
+
+## Optional Shadow QA companion and model-resource authority (future design, 2026-12-01)
+
+The owner may register an isolated QA companion linked explicitly to a production entity. Both retain distinct durable entity IDs, authenticated installation/service bindings, lifecycle and grants. A relationship is not delegation: no inherited model, memory, filesystem, mailbox or production mutation authority, no automatic cloning or creation. Model resources may be reused through Thought-Engine's existing authenticated API rather than installing a model per entity. Identity authorizes exact entity/caller, capability, registered entry and configured model-set revision with scope/expiry; Engine enforces enqueue/dispatch checks and cancellation/revocation. Model sets and scheduling preferences are not permissions. Backend credentials remain with Engine; cache, context, logs and result isolation must be independently verified before sharing. Identity owns policy, not model execution or memory content.
+
+Cross-entity test input disclosure and promotion are separate owner decisions. QA candidate evidence names source entity, exact revision, producer and evaluation; owner-approved destination admission rechecks compatibility and grants, preserves historical provenance and does not transfer credentials or execution authority. No production state mutation from QA alone. This is deferred design only (TASS LOCAL_MODEL_RESOURCES §10, THOUGHT_LAB §17); current isolated release/route policies and fail-closed rules remain unchanged. No new grants, registration, service or installation is authorized.
