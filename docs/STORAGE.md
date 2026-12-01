@@ -53,7 +53,7 @@ For performance, an authorized source can send its data **directly** to the rece
 
 ## Failure scenario
 
-If Thought Engine stops, its isolated data remains under its feature storage location and Identity still recognizes its registered service ID. If Identity is unavailable, Thought Engine may perform independent, nonprivileged work only; new protected operations and queued protected dispatch fail closed, with no cached-grant grace (see ARCHITECTURE.md). A Thought Engine error must not damage TASS's records or Identity's authority store.
+If Thought Engine stops, its isolated data remains under its feature storage location and Identity still recognizes its registered service ID. If Identity is unavailable, Thought Engine may perform independent, nonprivileged work only; new protected operations and queued protected dispatch fail closed, with no cached-grant grace (see ARCHITECTURE.md). Engine alignment with this no-cached-grant-grace rule is deferred to the model-resource slice. A Thought Engine error must not damage TASS's records or Identity's authority store.
 
 ## Unresolved design choices
 
@@ -62,20 +62,22 @@ If Thought Engine stops, its isolated data remains under its feature storage loc
 - Backup encryption, recovery/export format and restore across machines.
 - Whether an optional background Identity service maintains registrations and storage mounts.
 - Revocation and expiry semantics for access to feature-owned data.
-- Safe deletion and tombstone policy for an identity, service or feature.
+- Deletion: Identity follows the TASS no-resurrection requirement in [ENTITY_PORTABILITY.md](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/ENTITY_PORTABILITY.md) and [CONTEXT_FRAME.md §5.5](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/CONTEXT_FRAME.md). Deleted, expired or revoked records must not be reactivated. Tombstone schema, retention and deletion implementation details are deferred.
 
 See [Architecture](ARCHITECTURE.md), [First run](FIRST_RUN.md), [Security](SECURITY.md), and [Decisions](DECISIONS.md).
 
-## Optional portable entity repository (future design, 2026-12-01)
+## Optional portable entity repository, Shadow QA and evidence (OWNER-APPROVED DIRECTION, t103u)
 
-Owner-controlled synchronization is an optional extension of authenticated encrypted entity export/import, disabled by default. A portable entity ID and its authorized experiences, source references and original provenance can survive migration; installation/service identity, credentials and executable grants do not transfer. Identity governs owner/entity/installation association and narrowly scoped export, import and publication decisions binding the exact approved destination and payload. Receiving features enforce fresh authorization, expiry and revocation at point of use; the repository does not issue authority and private visibility is not consent. Historical decisions are evidence only.
+OWNER-APPROVED DIRECTION (t103u). Detailed implementation contracts remain PROPOSED. Canonical architecture is in TASS: [ENTITY_PORTABILITY.md](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/ENTITY_PORTABILITY.md), [CONTEXT_FRAME.md §5.5](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/CONTEXT_FRAME.md), [THOUGHT_LAB.md §17](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/THOUGHT_LAB.md), [LOCAL_MODEL_RESOURCES.md §10](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/LOCAL_MODEL_RESOURCES.md) and [UPDATES_RECOVERY.md §8](https://github.com/Arameair/TASS/blob/docs/development-repair-portability-20261201/docs/UPDATES_RECOVERY.md).
 
-Memory owns a separate authoritative SQLite store per entity; execution services own immutable source records. Identity does not copy their contents into its authority database. A future repository contains encrypted authenticated versioned snapshots/deltas, not a second writable store, live DB/WAL or plaintext. A destination stages and verifies integrity, entity binding, lineage and conflicts, respects scope/retention/deletion and replay protections, then obtains owner activation and local grants. No silent merge, concurrent writable copies, inferred ownership or historical attribution. Unverified provenance remains NOT RECORDED. Credentials, host configuration, protected evaluator material and unauthorized/expired data are excluded. Remote Git history and copies may prevent guaranteed erasure; owner must be informed and data requiring guaranteed erasure excluded. Offline use remains complete. This design is not implemented or a current release prerequisite; no grants, sync, migration or provider changes are authorized.
+Identity-specific rules: a portable entity ID and authorized experiences can migrate; installation identity, credentials and executable grants do not transfer. Identity governs owner, entity and installation association and narrowly scoped export, import and publication decisions bound to the exact destination and payload. Identity does not copy Memory or Engine contents into its authority database, does not issue repository authority, and records admission decisions rather than demonstrations or scores. Receiving features enforce fresh authorization, expiry, revocation and no-resurrection at the point of use. Historical decisions are evidence only. Private visibility is not consent.
 
-## Shadow QA storage separation (future design, 2026-12-01)
+### FUTURE MILESTONE tests (not current gates)
 
-An optional QA companion has a distinct entity ID and owner-approved relationship, not a replica or concurrent writer of production state. Separate feature records, scoped SQLite if enabled, caches/logs and export scope per entity; shared Engine model resources do not imply shared storage. No automatic production snapshot, inherited grants or cross-entity sync. Only authorized minimized/versioned test inputs may cross; approved promotion imports an exact candidate revision and evidence reference into production through existing owner admission, not a database merge. Preserve origin entity and historical producer, destination authorization, revocation and portability rules. Deferred; no implementation.
+| Test | Action | Pass |
+|---|---|---|
+| TestNoCachedGrantGrace | Identity is stopped; a new protected operation or queued dispatch is attempted | Fail closed; no cached-grant grace |
+| TestPortableImportFailures | Import a tampered, wrong-entity, stale, revoked, expired or conflicting payload | Activation refused; no resurrection |
+| TestQAPromotionBindings | Promote QA evidence without a bound candidate, destination revision and fresh grants | Refused; credentials and authority are not transferred |
 
-## Entity-specific demonstration/evaluation history (future design)
-
-Optional entity repository evidence packets are subject to the existing exact-entity, destination and encrypted payload export/import/publication approvals. Identity owns authorization and admission decision references, not the demonstrations or scores themselves. Source features retain exact run/revision/producer and evaluation evidence. A QA companion's evidence is not production evidence; cross-entity promotion requires explicit scoped owner approval of the exact candidate/evidence, current destination revision and applicable grants, not transfer of credentials or authority. Application acceptance, entity execution, independent verification and capability admission remain distinct. No automatic disclosure, public publication, private evaluator material or new permission implementation.
+No grants, sync, migration or provider changes are authorized.
