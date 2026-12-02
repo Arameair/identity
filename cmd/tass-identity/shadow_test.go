@@ -166,6 +166,9 @@ func TestShadowAuthority(t *testing.T) {
 	}
 	h = routesWithGitHub(st, keys, "page", nil, "", a)
 	check("redeem", id, binding, false)
+	check("mint", "", binding, false)
+	record = mutate("grant", record, nil)
+	binding.Epoch = record.Epoch
 	id = check("mint", "", binding, true)
 	record = mutate("revoke_grant", record, nil)
 	check("check", id, binding, false)
@@ -209,10 +212,48 @@ func TestShadowAuthority(t *testing.T) {
 	check("mint", "", binding, false)
 	now = expiry
 	originalPath := a.path
+	previous, err := os.ReadFile(originalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Temp-file creation fails before rename, leaving the old grant intact.
 	a.path = filepath.Join(directory, "missing", "authority.json")
 	expect(request(shadowOwnerPath, "", "page", shadowChange{"revoke", pass, record.ID, record.Epoch, nil}), 503)
 	check("mint", "", binding, false)
 	lock.Close()
+	stillOnDisk, err := os.ReadFile(originalPath)
+	if err != nil || !bytes.Equal(stillOnDisk, previous) {
+		t.Fatalf("failed write changed the prior active record: %v", err)
+	}
+	st, err = entity.Open(data, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Now = func() time.Time { return now }
+	a, lock, err = openShadow(data, directory, "installation-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.record.ID != record.ID || a.record.Epoch != record.Epoch || a.record.Revoked || a.record.GrantApproval == "" {
+		t.Fatal("restart did not load the intact prior active record")
+	}
+	h = routesWithGitHub(st, keys, "page", nil, "", a)
+	expect(request("/v1/unlock", "", "page", map[string]string{"passphrase": pass}), 200)
+	check("mint", "", binding, false)
+	main := request("/v1/authorize", coreKey, "", map[string]string{
+		"action": "cognition.nudge.stop", "binding": binding.Digest,
+	})
+	expect(main, 200)
+	var decision entity.Decision
+	if err := json.Unmarshal(main.Body.Bytes(), &decision); err != nil || !decision.Allow {
+		t.Fatalf("Main authorization failed after restart: %s", main.Body)
+	}
+	record = mutate("grant", record, nil)
+	check("mint", "", binding, false)
+	binding.Epoch = record.Epoch
+	check("mint", "", binding, true)
+	lock.Close()
+
 	if err := os.WriteFile(originalPath, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}

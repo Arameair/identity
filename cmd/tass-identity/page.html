@@ -270,8 +270,10 @@ async function refreshShadow(state) {
   const association = view.association;
   const active = association.association_id && !association.revoked && Date.parse(association.expires_at) > Date.now();
   shadowView = {installation: view.installation_id, entity: state.entity.entity_id, association};
+  const grant = view.grant_confirmed ? "Experiment grant active." :
+    association.grant_approval_id ? "Confirm a new experiment grant after restart." : "No experiment grant.";
   $("shadowScope").textContent = `Installation ${view.installation_id} · Entity ${state.entity.entity_id} · core / shadow · shadow.experiment.run. ` +
-    (active ? `Expires ${association.expires_at}. ${association.grant_approval_id ? "Experiment grant active." : "No experiment grant."}` : "No active association.");
+    (active ? `Expires ${association.expires_at}. ${grant}` : "No active association.");
   $("shadowAssociate").disabled = !!active;
   $("shadowGrant").disabled = !active;
   $("shadowRevokeGrant").disabled = !active || !association.grant_approval_id;

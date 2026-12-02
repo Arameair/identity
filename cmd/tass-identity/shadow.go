@@ -71,6 +71,9 @@ type shadowAuthority struct {
 	record       shadowRecord
 	decisions    map[string]shadowDecision
 	failed       bool
+	// A failed save can leave the previous active grant on disk. Loading a
+	// record never arms it. Only a fresh, successfully saved owner grant can.
+	grantConfirmed bool
 }
 
 func openShadow(data, directory, installation string) (*shadowAuthority, *profile.Store, error) {
@@ -220,11 +223,13 @@ func (a *shadowAuthority) change(st *entity.Store, in shadowChange) (shadowRecor
 	}
 	next.Epoch = current.Epoch + 1
 	clear(a.decisions)
+	a.grantConfirmed = false
 	if err := a.save(next); err != nil {
 		a.failed = true
 		return shadowRecord{}, http.StatusServiceUnavailable
 	}
 	a.record = next
+	a.grantConfirmed = in.Operation == "grant"
 	return next, http.StatusOK
 }
 
@@ -235,7 +240,7 @@ func (a *shadowAuthority) decide(st *entity.Store, caller, mode, id string, bind
 	now := st.Now()
 	rec := a.record
 	digest, err := hex.DecodeString(binding.Digest)
-	if a.failed || state.State != entity.Unlocked || rec.ID == "" || rec.Revoked || rec.GrantApproval == "" ||
+	if a.failed || !a.grantConfirmed || state.State != entity.Unlocked || rec.ID == "" || rec.Revoked || rec.GrantApproval == "" ||
 		!now.Before(rec.Expires) || state.Entity.EntityID != rec.Entity ||
 		binding.ID != rec.ID || binding.Epoch != rec.Epoch || binding.Installation != rec.Installation ||
 		binding.Entity != rec.Entity || binding.Environment != shadowPrincipal || binding.Action != rec.Action ||

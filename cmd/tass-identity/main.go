@@ -617,7 +617,10 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 				writeJSON(w, http.StatusServiceUnavailable, nil)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"installation_id": shadow.installation, "association": shadow.record})
+			writeJSON(w, http.StatusOK, map[string]any{
+				"installation_id": shadow.installation, "association": shadow.record,
+				"grant_confirmed": shadow.grantConfirmed,
+			})
 		}))
 		mux.HandleFunc("POST "+shadowOwnerPath, owner(func(w http.ResponseWriter, r *http.Request) {
 			var in shadowChange
