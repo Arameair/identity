@@ -42,6 +42,7 @@ import (
 	"github.com/Arameair/identity/internal/entity"
 	githubauth "github.com/Arameair/identity/internal/github"
 	"github.com/Arameair/identity/internal/publisher"
+ "github.com/Arameair/identity/internal/profile"
 )
 
 //go:embed page.html
@@ -83,6 +84,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("service keys: %v", err)
 	}
+	var shadow *shadowAuthority
+	if directory := os.Getenv("IDENTITY_SHADOW_AUTHORITY_DIR"); directory != "" && hasShadowKey(keys) {
+		var lock *profile.Store
+		shadow, lock, err = openShadow(st.Dir(), directory, os.Getenv("IDENTITY_INSTALLATION_ID"))
+		if err != nil {
+			log.Printf("Shadow authority disabled: %v", err)
+		} else {
+			defer lock.Close()
+		}
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		log.Fatal(err)
@@ -99,7 +110,7 @@ func main() {
 	}
 	gh := githubauth.New(githubauth.Config{ClientID: clientID, ClientIDKind: "built-in",
 		ClientIDSource: "publisher", WebBase: githubauth.RealWeb, APIBase: githubauth.RealAPI}, nil, nil)
-	log.Fatal((&http.Server{Handler: routesWithGitHub(st, keys, randHex(32), gh, coreURL), ReadHeaderTimeout: 10 * time.Second}).Serve(ln))
+	log.Fatal((&http.Server{Handler: routesWithGitHub(st, keys, randHex(32), gh, coreURL, shadow), ReadHeaderTimeout: 10 * time.Second}).Serve(ln))
 }
 
 func randHex(n int) string {
@@ -112,6 +123,7 @@ func randHex(n int) string {
 // key that appears on more than one line.
 func loadKeys(path string) (map[string]string, error) {
 	out := map[string]string{}
+ counts := map[string]int{}
 	if path == "" {
 		return out, nil
 	}
@@ -134,6 +146,10 @@ func loadKeys(path string) (map[string]string, error) {
 			return nil, fmt.Errorf("the same key is listed more than once (services %q and %q); every service needs its own key", prev, f[0])
 		}
 		out[f[1]] = f[0]
+ counts[f[0]]++
+	}
+	if counts[shadowPrincipal] > 0 && (counts[shadowPrincipal] != 1 || counts[entity.MintService] != 1) {
+		return nil, errors.New("Shadow requires one distinct key for each Main and Shadow principal")
 	}
 	return out, nil
 }
@@ -175,8 +191,12 @@ func routes(st *entity.Store, keys map[string]string, pageToken string) http.Han
 }
 
 // The GitHub session and approval are memory-only and belong to this exact Identity process.
-func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string, gh *githubauth.Client, coreURL string) http.Handler {
+func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string, gh *githubauth.Client, coreURL string, options ...*shadowAuthority) http.Handler {
 	mux := http.NewServeMux()
+	var shadow *shadowAuthority
+	if len(options) != 0 {
+		shadow = options[0]
+	}
 	var approved struct {
 		sync.Mutex
 		value bool
@@ -206,6 +226,10 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 			k := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			for key, name := range keys {
 				if subtle.ConstantTimeCompare([]byte(k), []byte(key)) == 1 {
+					if (name == shadowPrincipal) != (r.URL.Path == shadowDecisionPath) {
+						writeJSON(w, http.StatusForbidden, map[string]string{"error": "service route refused"})
+						return
+					}
 					h(w, r, name)
 					return
 				}
@@ -224,6 +248,7 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
 		body := strings.Replace(string(b), "__PAGE_TOKEN__", pageToken, 1)
 		body = strings.ReplaceAll(body, "__CORE_URL__", html.EscapeString(coreURL))
+		body = strings.ReplaceAll(body, "__SHADOW_AVAILABLE__", strconv.FormatBool(shadow != nil))
 		w.Write([]byte(body))
 	}))
 	decode := func(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -320,6 +345,11 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 		}
 	}))
 	mux.HandleFunc("POST /v1/lock", owner(func(w http.ResponseWriter, r *http.Request) {
+		if shadow != nil {
+			shadow.mu.Lock()
+			clear(shadow.decisions)
+			defer shadow.mu.Unlock()
+		}
 		st.Lock()
 		approved.Lock()
 		approved.value = false
@@ -574,5 +604,49 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 		writeJSON(w, 200, map[string]any{"allow": bd.Allow, "decision_id": bd.ID, "for_decision": in.DecisionID,
 			"reason": bd.Reason, "entity_id": bd.EntityID, "service": svc, "mode": bd.Mode})
 	}))
+	if shadow != nil {
+		mux.HandleFunc("GET "+shadowOwnerPath, owner(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Identity-Page") != pageToken {
+				writeJSON(w, http.StatusForbidden, nil)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			shadow.mu.Lock()
+			defer shadow.mu.Unlock()
+			if shadow.failed {
+				writeJSON(w, http.StatusServiceUnavailable, nil)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"installation_id": shadow.installation, "association": shadow.record})
+		}))
+		mux.HandleFunc("POST "+shadowOwnerPath, owner(func(w http.ResponseWriter, r *http.Request) {
+			var in shadowChange
+			if !decodeShadow(w, r, &in) {
+				return
+			}
+			record, status := shadow.change(st, in)
+			if status != http.StatusOK {
+				writeJSON(w, status, map[string]string{"error": "Shadow authority change refused"})
+				return
+			}
+			writeJSON(w, status, record)
+		}))
+		mux.HandleFunc("POST "+shadowDecisionPath, service(func(w http.ResponseWriter, r *http.Request, caller string) {
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				writeJSON(w, http.StatusUnauthorized, nil)
+				return
+			}
+			var in struct {
+				Mode string `json:"mode"`
+				ID string `json:"decision_id,omitempty"`
+				shadowBinding
+			}
+			if !decodeShadow(w, r, &in) {
+				return
+			}
+			id, allow := shadow.decide(st, caller, in.Mode, in.ID, in.shadowBinding)
+			writeJSON(w, http.StatusOK, map[string]any{"allow": allow, "decision_id": id})
+		}))
+	}
 	return mux
 }

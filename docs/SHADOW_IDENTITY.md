@@ -1,0 +1,17 @@
+# Shadow Identity authority
+
+Shadow authority is disabled by default. This slice registers no live principals, enables no grants, and calls no receiver. The only action is `shadow.experiment.run` for a future deterministic Shadow operation. Shadow is its sole minter and redeemer. Identity authenticates the caller from the service-key file. The receiver must compute the digest from its exact operation and re-check Identity at use. There is no Main, Engine, model, update, or evidence authorization in this contract.
+
+## Installation and recovery
+
+- `IDENTITY_INSTALLATION_ID` is the stable installation ID provided by the launcher. Identity does not generate, infer, or migrate it. The persisted association is bound to that exact ID and to the current local owner entity.
+- When a Shadow key is configured, the key file requires one distinct key each for the fixed `core` and `shadow` service IDs. Key rotation preserves the principal, but a process restart discards every outstanding decision. Legacy service routes reject the Shadow key.
+- `IDENTITY_SHADOW_AUTHORITY_DIR` must be an existing private directory outside the entity data tree and excluded from every application snapshot and restore. Identity holds an exclusive profile lock there. The authority record, including the current revocation tombstone, stays current across entity restores. Invalid records or an installation mismatch disable Shadow. A missing record grants nothing.
+- The separate authority directory is the revocation source of truth. Never roll it back from a snapshot. Identity cannot detect rollback of both that directory and its host state. If current authority is lost or the volume's provenance is uncertain, restart with Shadow disabled and require fresh owner association and grant in a trusted empty directory. A failed write clears decisions and disables Shadow in that process. An unsuccessful revocation is not a durable receipt. Keep Shadow disabled across restart until the current authority is verified or discarded.
+- Before connecting a receiver, its transport must restrict Shadow to the decision endpoint and protect service credentials in transit. Legacy public status routes retain their existing visibility. Receiver-side effect ordering, cancellation, and private state isolation belong to subsequent slices.
+
+## Identity API
+
+The local owner page displays the installation, owner entity, fixed roles/action, expiry and grant state. Each change requires the current association ID and epoch and a fresh passphrase while unlocked. Approval IDs are persisted separately for association and grant. A new association or grant change advances the epoch. Association does not grant authority. The grant expires with the association. A stale owner request receives a conflict and can refresh the current state.
+
+`POST /v1/shadow/decision` requires the Shadow bearer credential and JSON containing `mode` (`mint`, `redeem`, or `check`), `association_id`, `epoch`, `installation_id`, `entity_id`, `environment` (`shadow`), `action` (`shadow.experiment.run`), and `digest` (SHA-256 hex). Supply the returned `decision_id` for redeem or check. Check succeeds only after one redemption and within the original decision lifetime. Fail closed on any missing, stale, denied or unavailable response. Decisions are memory-only and cannot outlive the current unlock window, association expiry, or bound decision TTL.

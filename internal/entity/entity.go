@@ -250,6 +250,15 @@ func (s *Store) Create(name, passphrase string) (State, error) {
 
 // Unlock checks the passphrase against the verifier (and needs the matching credential).
 func (s *Store) Unlock(passphrase string) (State, error) {
+	return s.authenticate(passphrase, true)
+}
+
+// ConfirmUnlockedOwner checks a fresh passphrase without extending the unlock window.
+func (s *Store) ConfirmUnlockedOwner(passphrase string) (State, error) {
+	return s.authenticate(passphrase, false)
+}
+
+func (s *Store) authenticate(passphrase string, extend bool) (State, error) {
 	e, err := s.load()
 	if e == nil && err == nil {
 		return State{}, ErrNoEntity
@@ -276,7 +285,12 @@ func (s *Store) Unlock(passphrase string) (State, error) {
 		return State{}, ErrBadPass
 	}
 	s.fails = 0
-	s.until = s.Now().Add(s.unlockFor)
+	if extend {
+		s.until = s.Now().Add(s.unlockFor)
+	}
+	if !s.Now().Before(s.until) {
+		return State{State: Locked, Entity: e.public()}, nil
+	}
 	u := s.until
 	return State{State: Unlocked, Entity: e.public(), UnlockedUntil: &u}, nil
 }

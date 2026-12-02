@@ -66,6 +66,16 @@
     <label for="skillPass">Your Identity passphrase (needed to enable; revoking doesn't need it)</label><input id="skillPass" type="password" autocomplete="current-password">
     <div id="skillMsg" class="err" role="status" aria-live="polite"></div>
   </div>
+  <div class="card" id="shadowAuthority" hidden>
+    <b>Main and Shadow association</b>
+    <div id="shadowScope"></div>
+    <label for="shadowExpiry">Association expires</label><input id="shadowExpiry" type="datetime-local">
+    <label for="shadowPass">Identity passphrase</label><input id="shadowPass" type="password" autocomplete="current-password">
+    <button id="shadowAssociate">Associate</button>
+    <button id="shadowGrant">Grant Shadow experiment</button>
+    <button id="shadowRevokeGrant">Revoke grant</button>
+    <button id="shadowRevoke">Revoke association</button>
+  </div>
   <div class="card" id="shareApprovals" hidden>
     <b>Messages waiting for your approval</b>
     <div class="dim">TASS asked to publish these exact words as yours. Nothing is posted unless you approve it here with your passphrase. Your approval covers only the text, destination and share ID shown; any other bytes are refused. The Communication Bridge posts it once, as an Arameair GitHub App comment.</div>
@@ -116,6 +126,7 @@ async function refresh() {
   $("until").textContent = s.unlocked_until ? "Unlocked until " + new Date(s.unlocked_until).toLocaleString() + " (or until Identity restarts)." : "";
   if (!SKILLS.length) await loadSkills();
   renderSkills(s);
+  if ("__SHADOW_AVAILABLE__" === "true") await refreshShadow(s);
   await refreshShares(s.state === "UNLOCKED");
   await refreshGitHub(s.state === "UNLOCKED");
 }
@@ -241,6 +252,51 @@ $("skillList").onclick = async ev => {
 $("githubConnect").onclick = guard(async () => post("/v1/github/connect"));
 $("githubDisconnect").onclick = guard(async () => post("/v1/github/disconnect"));
 $("approveLesson").onclick = guard(async () => post("/v1/github/approve", {repository:"Arameair/Thought-Processor", issue:51}));
+let shadowView;
+async function refreshShadow(state) {
+  if (state.state !== "UNLOCKED") {
+    $("shadowAuthority").hidden = true;
+    $("shadowPass").value = "";
+    shadowView = undefined;
+    return;
+  }
+  const response = await fetch("/v1/shadow/association", {headers: {"X-Identity-Page": TOKEN}});
+  $("shadowAuthority").hidden = !response.ok;
+  if (!response.ok) {
+    shadowView = undefined;
+    return;
+  }
+  const view = await response.json();
+  const association = view.association;
+  const active = association.association_id && !association.revoked && Date.parse(association.expires_at) > Date.now();
+  shadowView = {installation: view.installation_id, entity: state.entity.entity_id, association};
+  $("shadowScope").textContent = `Installation ${view.installation_id} · Entity ${state.entity.entity_id} · core / shadow · shadow.experiment.run. ` +
+    (active ? `Expires ${association.expires_at}. ${association.grant_approval_id ? "Experiment grant active." : "No experiment grant."}` : "No active association.");
+  $("shadowAssociate").disabled = !!active;
+  $("shadowGrant").disabled = !active;
+  $("shadowRevokeGrant").disabled = !active || !association.grant_approval_id;
+  $("shadowRevoke").disabled = !association.association_id || association.revoked;
+}
+function changeShadow(operation) {
+  return guard(async () => {
+    const view = shadowView;
+    if (!view) return;
+    const body = {operation, association_id: view.association.association_id, epoch: view.association.epoch};
+    if (operation === "associate") {
+      const expires = new Date($("shadowExpiry").value);
+      if (Number.isNaN(expires.getTime())) throw new Error("Choose an association expiry.");
+      body.scope = {installation_id: view.installation, entity_id: view.entity, main_service_id: "core",
+        shadow_service_id: "shadow", action: "shadow.experiment.run", expires_at: expires.toISOString()};
+    }
+    body.passphrase = $("shadowPass").value;
+    $("shadowPass").value = "";
+    await post("/v1/shadow/association", body);
+  });
+}
+$("shadowAssociate").onclick = changeShadow("associate");
+$("shadowGrant").onclick = changeShadow("grant");
+$("shadowRevokeGrant").onclick = changeShadow("revoke_grant");
+$("shadowRevoke").onclick = changeShadow("revoke");
 refresh(); setInterval(refresh, 5000);
 </script>
 </body>
