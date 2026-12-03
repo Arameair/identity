@@ -76,6 +76,17 @@
     <button id="shadowRevokeGrant">Revoke grant</button>
     <button id="shadowRevoke">Revoke association</button>
   </div>
+  <div class="card" id="shadowLifecycle" hidden>
+    <b>Approve one Shadow lifecycle operation</b>
+    <label for="lifecycleIntent">Intent JSON from the launcher</label>
+    <textarea id="lifecycleIntent" rows="5" maxlength="4096"></textarea>
+    <label for="lifecycleDisclosure">Operation disclosure from the launcher (exact text)</label>
+    <textarea id="lifecycleDisclosure" rows="4" maxlength="8192"></textarea>
+    <label for="lifecyclePass">Identity passphrase</label>
+    <input id="lifecyclePass" type="password" autocomplete="current-password">
+    <button id="lifecycleApprove">Review and approve</button>
+    <div id="lifecycleResult" role="status"></div>
+  </div>
   <div class="card" id="shareApprovals" hidden>
     <b>Messages waiting for your approval</b>
     <div class="dim">TASS asked to publish these exact words as yours. Nothing is posted unless you approve it here with your passphrase. Your approval covers only the text, destination and share ID shown; any other bytes are refused. The Communication Bridge posts it once, as an Arameair GitHub App comment.</div>
@@ -256,6 +267,9 @@ let shadowView;
 async function refreshShadow(state) {
   if (state.state !== "UNLOCKED") {
     $("shadowAuthority").hidden = true;
+    $("shadowLifecycle").hidden = true;
+    $("lifecyclePass").value = "";
+    $("lifecycleResult").textContent = "";
     $("shadowPass").value = "";
     shadowView = undefined;
     return;
@@ -263,6 +277,9 @@ async function refreshShadow(state) {
   const response = await fetch("/v1/shadow/association", {headers: {"X-Identity-Page": TOKEN}});
   $("shadowAuthority").hidden = !response.ok;
   if (!response.ok) {
+    $("shadowLifecycle").hidden = true;
+    $("lifecyclePass").value = "";
+    $("lifecycleResult").textContent = "";
     shadowView = undefined;
     return;
   }
@@ -274,6 +291,7 @@ async function refreshShadow(state) {
     association.grant_approval_id ? "Confirm a new experiment grant after restart." : "No experiment grant.";
   $("shadowScope").textContent = `Installation ${view.installation_id} · Entity ${state.entity.entity_id} · core / shadow · shadow.experiment.run. ` +
     (active ? `Expires ${association.expires_at}. ${grant}` : "No active association.");
+  $("shadowLifecycle").hidden = !active || !__LIFECYCLE_AVAILABLE__;
   $("shadowAssociate").disabled = !!active;
   $("shadowGrant").disabled = !active;
   $("shadowRevokeGrant").disabled = !active || !association.grant_approval_id;
@@ -299,6 +317,23 @@ $("shadowAssociate").onclick = changeShadow("associate");
 $("shadowGrant").onclick = changeShadow("grant");
 $("shadowRevokeGrant").onclick = changeShadow("revoke_grant");
 $("shadowRevoke").onclick = changeShadow("revoke");
+$("lifecycleApprove").onclick = guard(async () => {
+  $("lifecycleResult").textContent = "";
+  const passphrase = $("lifecyclePass").value;
+  $("lifecyclePass").value = "";
+  const intent = JSON.parse($("lifecycleIntent").value);
+  const disclosure = $("lifecycleDisclosure").value;
+  if (!passphrase || !disclosure) throw new Error("Enter the disclosure and your passphrase.");
+  const bytes = new TextEncoder().encode(disclosure);
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+  if (!intent || Array.isArray(intent) || digest !== intent.disclosure_sha256) {
+    throw new Error("The disclosure does not match the launcher intent.");
+  }
+  if (!window.confirm("Approve this Shadow operation once?\n\n" + JSON.stringify(intent, null, 2) + "\n\n" + disclosure)) return;
+  const result = await post("/v1/shadow/lifecycle/approve", {...intent, passphrase});
+  $("lifecycleResult").textContent = `Decision ${result.decision_id} expires ${result.expires_at}.`;
+});
 refresh(); setInterval(refresh, 5000);
 </script>
 </body>

@@ -148,6 +148,9 @@ func loadKeys(path string) (map[string]string, error) {
 		out[f[1]] = f[0]
  counts[f[0]]++
 	}
+	if counts[lifecyclePrincipal] > 1 {
+		return nil, errors.New("Shadow lifecycle requires one distinct launcher key")
+	}
 	if counts[shadowPrincipal] > 0 && (counts[shadowPrincipal] != 1 || counts[entity.MintService] != 1) {
 		return nil, errors.New("Shadow requires one distinct key for each Main and Shadow principal")
 	}
@@ -197,6 +200,7 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 	if len(options) != 0 {
 		shadow = options[0]
 	}
+	lifecycleAvailable := shadow != nil && hasLifecycleKey(keys)
 	var approved struct {
 		sync.Mutex
 		value bool
@@ -226,7 +230,8 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 			k := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			for key, name := range keys {
 				if subtle.ConstantTimeCompare([]byte(k), []byte(key)) == 1 {
-					if (name == shadowPrincipal) != (r.URL.Path == shadowDecisionPath) {
+					if (name == shadowPrincipal) != (r.URL.Path == shadowDecisionPath) ||
+						(name == lifecyclePrincipal) != (r.URL.Path == lifecycleUsePath) {
 						writeJSON(w, http.StatusForbidden, map[string]string{"error": "service route refused"})
 						return
 					}
@@ -249,6 +254,7 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 		body := strings.Replace(string(b), "__PAGE_TOKEN__", pageToken, 1)
 		body = strings.ReplaceAll(body, "__CORE_URL__", html.EscapeString(coreURL))
 		body = strings.ReplaceAll(body, "__SHADOW_AVAILABLE__", strconv.FormatBool(shadow != nil))
+		body = strings.ReplaceAll(body, "__LIFECYCLE_AVAILABLE__", strconv.FormatBool(lifecycleAvailable))
 		w.Write([]byte(body))
 	}))
 	decode := func(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -348,6 +354,7 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 		if shadow != nil {
 			shadow.mu.Lock()
 			clear(shadow.decisions)
+			clear(shadow.lifecycle)
 			defer shadow.mu.Unlock()
 		}
 		st.Lock()
@@ -649,6 +656,38 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 			}
 			id, allow := shadow.decide(st, caller, in.Mode, in.ID, in.shadowBinding)
 			writeJSON(w, http.StatusOK, map[string]any{"allow": allow, "decision_id": id})
+		}))
+	}
+	if lifecycleAvailable {
+		mux.HandleFunc("POST "+lifecycleOwnerPath, owner(func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				lifecycleIntent
+				Passphrase string `json:"passphrase"`
+			}
+			if !decodeShadow(w, r, &in) {
+				return
+			}
+			id, expires, status := shadow.approveLifecycle(st, in.lifecycleIntent, in.Passphrase)
+			if status != http.StatusOK {
+				writeJSON(w, status, map[string]string{"error": "Shadow lifecycle approval refused"})
+				return
+			}
+			writeJSON(w, status, map[string]any{"decision_id": id, "expires_at": expires})
+		}))
+		mux.HandleFunc("POST "+lifecycleUsePath, service(func(w http.ResponseWriter, r *http.Request, _ string) {
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				writeJSON(w, http.StatusUnauthorized, nil)
+				return
+			}
+			var in struct {
+				lifecycleIntent
+				ID string `json:"decision_id"`
+			}
+			if !decodeShadow(w, r, &in) {
+				return
+			}
+			allow := shadow.redeemLifecycle(st, in.ID, in.lifecycleIntent)
+			writeJSON(w, http.StatusOK, map[string]any{"allow": allow, "decision_id": in.ID})
 		}))
 	}
 	return mux

@@ -70,6 +70,7 @@ type shadowAuthority struct {
 	installation string
 	record       shadowRecord
 	decisions    map[string]shadowDecision
+	lifecycle    map[string]lifecycleDecision
 	failed       bool
 	// A failed save can leave the previous active grant on disk. Loading a
 	// record never arms it. Only a fresh, successfully saved owner grant can.
@@ -223,6 +224,7 @@ func (a *shadowAuthority) change(st *entity.Store, in shadowChange) (shadowRecor
 	}
 	next.Epoch = current.Epoch + 1
 	clear(a.decisions)
+	clear(a.lifecycle)
 	a.grantConfirmed = false
 	if err := a.save(next); err != nil {
 		a.failed = true
