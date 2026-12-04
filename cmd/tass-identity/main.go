@@ -242,6 +242,7 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 			writeJSON(w, 401, map[string]string{"error": "missing or wrong service key"})
 		}
 	}
+	registerUpdateStatus(mux, st, owner, service, os.Getenv("TASS_UPDATES_INSTALLATION"))
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"service": "tass-identity", "version": version, "state": st.State().State})
 	})
@@ -255,6 +256,7 @@ func routesWithGitHub(st *entity.Store, keys map[string]string, pageToken string
 		body = strings.ReplaceAll(body, "__CORE_URL__", html.EscapeString(coreURL))
 		body = strings.ReplaceAll(body, "__SHADOW_AVAILABLE__", strconv.FormatBool(shadow != nil))
 		body = strings.ReplaceAll(body, "__LIFECYCLE_AVAILABLE__", strconv.FormatBool(lifecycleAvailable))
+		body = strings.ReplaceAll(body, "__UPDATES_AVAILABLE__", strconv.FormatBool(updateHex.MatchString(os.Getenv("TASS_UPDATES_INSTALLATION"))))
 		w.Write([]byte(body))
 	}))
 	decode := func(w http.ResponseWriter, r *http.Request, v any) bool {

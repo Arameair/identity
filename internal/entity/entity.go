@@ -112,6 +112,8 @@ type Store struct {
 	Now       func() time.Time
 
 	mu       sync.Mutex
+	updatesSession uint64
+	updatesConsent updateStatusConsent
 	until    time.Time // unlocked until (zero = locked)
 	fails    int
 	failedAt time.Time
@@ -159,6 +161,9 @@ func (s *Store) State() State {
 	e, err := s.load()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.updatesConsent.Entity != "" && (err != nil || e == nil || e.EntityID != s.updatesConsent.Entity || !s.Now().Before(s.until)) {
+		s.revokeUpdateStatusLocked()
+	}
 	switch {
 	case e == nil && err == nil:
 		return State{State: NoEntity, Reason: "no entity on this installation yet"}
@@ -243,6 +248,7 @@ func (s *Store) Create(name, passphrase string) (State, error) {
 		return State{}, err
 	}
 	f.Close()
+	s.revokeUpdateStatusLocked()
 	s.until = s.Now().Add(s.unlockFor)
 	u := s.until
 	return State{State: Unlocked, Entity: e.public(), UnlockedUntil: &u}, nil
@@ -286,7 +292,8 @@ func (s *Store) authenticate(passphrase string, extend bool) (State, error) {
 	}
 	s.fails = 0
 	if extend {
-		s.until = s.Now().Add(s.unlockFor)
+		s.revokeUpdateStatusLocked()
+	s.until = s.Now().Add(s.unlockFor)
 	}
 	if !s.Now().Before(s.until) {
 		return State{State: Locked, Entity: e.public()}, nil
@@ -297,6 +304,7 @@ func (s *Store) authenticate(passphrase string, extend bool) (State, error) {
 
 func (s *Store) Lock() {
 	s.mu.Lock()
+	s.revokeUpdateStatusLocked()
 	s.until = time.Time{}
 	s.mu.Unlock()
 }
@@ -377,6 +385,8 @@ func (s *Store) Authorize(service, action, detail, entityID string) Decision {
 	st := s.State()
 	_, isBound := BoundActions[action]
 	switch {
+	case action == "updates.status.read":
+		d.Reason = "requires dedicated owner session consent"
 	case isBound: // never through the unbound path: see MintBound / RedeemBound
 		d.Reason = action + " requires a bound decision (binding), not a plain authorization"
 	case st.State != Unlocked:

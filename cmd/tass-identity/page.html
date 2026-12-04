@@ -44,6 +44,14 @@
     <div>Granted actions: <span id="grants"></span></div>
     <div class="dim" id="until"></div>
     <div class="ok" id="grantDone" hidden></div>
+    <div id="updatesConsent" hidden>
+      <h3>Updates &amp; Recovery visibility</h3>
+      <p>Allow this Settings view to read installation status until this unlock session ends.</p>
+      <label>Confirm passphrase <input id="updatesPass" type="password" autocomplete="current-password"></label>
+      <button id="updatesEnable">Allow status reads</button>
+      <button id="updatesDisable">Revoke consent</button>
+      <p id="updatesResult" role="status"></p>
+    </div>
     <button id="lk">Lock now</button>
     <div class="dim" style="margin-top:12px">Talk to your entity: <a style="color:#8fd3b6" href="__CORE_URL__">__CORE_URL__</a></div>
   </div>
@@ -130,6 +138,7 @@ async function refresh() {
   $("create").hidden = s.state !== "NO_ENTITY";
   $("unlock").hidden = !(s.state === "LOCKED" && s.entity && s.entity.grants);
   $("open").hidden = s.state !== "UNLOCKED";
+  if (s.state !== "UNLOCKED") $("updatesResult").textContent = "";
   const g = (s.entity && s.entity.grants) || [];
   $("learningGrants").hidden = s.state !== "UNLOCKED" || (g.includes("github.sync") && g.includes("lesson.learn"));
 
@@ -215,6 +224,19 @@ $("mk").onclick = guard(async () => {
 });
 $("ub").onclick = guard(async () => { await post("/v1/unlock", {passphrase: $("up").value}); $("up").value = ""; });
 $("lk").onclick = guard(async () => post("/v1/lock"));
+$("updatesConsent").hidden = "__UPDATES_AVAILABLE__" !== "true";
+$("updatesEnable").onclick = guard(async () => {
+  const passphrase = $("updatesPass").value;
+  $("updatesPass").value = "";
+  $("updatesResult").textContent = "";
+  await post("/v1/owner/updates/status/enable", {passphrase});
+  $("updatesResult").textContent = "Consent enabled for this unlock session.";
+});
+$("updatesDisable").onclick = guard(async () => {
+  $("updatesResult").textContent = "";
+  await post("/v1/owner/updates/status/disable");
+  $("updatesResult").textContent = "Consent revoked.";
+});
 async function enableLearning() {
   const input = $("grantPass"), msg = $("grantMsg"), btn = $("enableLearning");
   msg.className = "err"; msg.textContent = "";
